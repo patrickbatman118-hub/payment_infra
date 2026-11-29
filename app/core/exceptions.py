@@ -134,11 +134,25 @@ class TokenNotFound(AuthException):
     status_code = 404
     detail = 'Token not found'
 
+
 class TokenAlreadyExpired(AuthException):
     status_code = 409
     detail = 'Token already expired'
 
 
+class UserHasNoRole(AuthException):
+    status_code = 409
+    detail = 'User has no role'
+
+
+class InvalidRole(AuthException):
+    status_code = 409
+    detail = 'Invalid role'
+
+
+class InvalidScope(AuthException):
+    status_code = 403
+    detail = 'Invalid scope'
 async def auth_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=getattr(exc, 'status_code', 401),

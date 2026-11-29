@@ -7,8 +7,9 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     UniqueConstraint,
-    Index
+    Index, CheckConstraint
 )
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import text
@@ -28,6 +29,7 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(String(15), nullable=True)
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    platform_role: Mapped[str | None] = mapped_column(String(30), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"
     )
@@ -129,13 +131,17 @@ class MerchantUser(Base):
 class Token(Base):
     __tablename__ = "tokens"
 
-    __table_args__ = (Index('Idx_Parent_tkn', 'parent_token_id'))
+    __table_args__ = (Index('Idx_Parent_tkn', 'parent_token_id', postgresql_where=text('parent_token_id IS NOT NULL')),
+                      CheckConstraint("token_type IN ('session','api_key')", name='chk_token_type'),
+                      CheckConstraint("((token_type = 'api_key') = (name IS NOT NULL))", name='chk_api_key_name'),
+                      )
 
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True,
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
+    name: Mapped[str] = mapped_column(String(100))
     jti: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     # JWT ID claim — unique per token
 
@@ -156,7 +162,7 @@ class Token(Base):
     # What this token can do — scoped per token, not just per role
     scopes: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     # e.g. ['payments:read', 'refunds:write', 'settlements:read']
-
+    token_type: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("session"))
     # Revocation
     is_revoked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
