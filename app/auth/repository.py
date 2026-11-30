@@ -1,7 +1,7 @@
 import uuid
 from sqlalchemy import text
 
-from app.models import MerchantUser
+from app.models import MerchantUser, AuditLog
 from app.models.auth import User, Token
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -61,3 +61,8 @@ async def get_merchant_user_by_user_id(user_id: uuid.UUID, db: AsyncSession) -> 
     result = await db.execute(select(MerchantUser).where(MerchantUser.user_id == user_id))
     return result.scalar_one_or_none()
     # user is associated to only one merchant
+
+
+async def create_audit_log(db: AsyncSession, log: AuditLog):
+    db.add(log)
+    await db.commit()

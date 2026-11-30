@@ -3,6 +3,7 @@ from jose import jwt, JWTError, ExpiredSignatureError
 from datetime import datetime, timedelta, timezone
 import uuid
 from app.core.config import settings
+from app.core.exceptions import TokenExpired, InvalidCredentials
 
 
 def hash_password(password: str) -> str:
@@ -33,6 +34,6 @@ def decode_access_token(token: str):
         decoded_jwt = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         return decoded_jwt
     except ExpiredSignatureError:
-        raise
+        raise TokenExpired()
     except JWTError:
-        raise
+        raise InvalidCredentials()

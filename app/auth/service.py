@@ -1,20 +1,22 @@
 import uuid
 from datetime import datetime, timezone, timedelta
+from fastapi import Depends
+from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.functions import user
-
-from app.auth import scopes
+from app.core.database import AsyncSessionFactory, get_db
 from app.core.logging import logger
 from app.auth.repository import get_user_by_email, create_token_record, create_user, get_token_by_jti, \
-    revoke_token_tree, get_merchant_user_by_user_id
+    revoke_token_tree, get_merchant_user_by_user_id, create_audit_log
 from app.core.exceptions import UserEmailAlreadyExists, UserNotFound, InvalidCredentials, TokenNotFound, \
     TokenAlreadyRevoked, InvalidScope, InvalidExpiry, InvalidParentToken, TokenExpired, TokenRevoked, ScopeEscalation, \
-    NonDelegableScope, InvalidTokenName
-from app.auth.utils import hash_password, create_access_token, verify_password
-from app.models.auth import User, Token
+    NonDelegableScope, InvalidTokenName, ResourceNotFound, PermissionDenied, MissingResourceContext
+from app.auth.utils import hash_password, create_access_token, verify_password, decode_access_token
+from app.models import User, Token, AuditLog
 from app.core.config import settings
-from app.auth.scopes import build_scopes, is_valid_scope, is_subset, NON_DELEGABLE_FOR_KEYS, API_KEY_DEFAULT_DAYS, \
+from app.auth.scopes import build_scopes, is_valid_scope, is_subset, covers, NON_DELEGABLE_FOR_KEYS, \
+    API_KEY_DEFAULT_DAYS, \
     API_KEY_MAX_DAYS
+from app.auth.policy import *
 
 
 async def register_user(db: AsyncSession, email: str, password: str, name: str | None,
@@ -124,3 +126,91 @@ async def issue_child_token(db: AsyncSession, parent_jti: str, requested_scopes:
                               merchant_id=token.merchant_id)
     logger.info(f'created new {token_type} token with jti {token.jti} with parent jti {parent_jti}')
     return jwt
+
+
+async def check_access(db: AsyncSession, actor: Actor, required_scope, resource_merchant_id, entity_type, entity_id):
+    output, reason = decision(actor, required_scope, resource_merchant_id)
+    log = AuditLog(entity_type=entity_type,
+                   entity_id=entity_id,
+                   action=required_scope,
+                   policy_decision='allowed' if output else 'denied',
+                   policy_reason=reason,
+                   actor_id=actor.user_id,
+                   actor_type=actor_type(actor),
+                   token_jti=actor.jti,
+                   )
+    await create_audit_log(db, log)
+    if output:
+        return actor
+    else:
+        if reason == 'missing_scope':
+            logger.warning(f'No scope provided by actor {actor.user_id}')
+            raise PermissionDenied()
+        elif reason == 'missing_resource_merchant_id':
+            logger.warning(f'No resource provided by actor {actor.user_id}')
+            raise MissingResourceContext()
+        else:
+            logger.warning(f'Permission Denied')
+            raise ResourceNotFound()
+
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+
+
+async def get_current_actor(token: str = Depends(oauth2_scheme)):
+    payload = decode_access_token(token)
+    jti = payload.get('jti')
+    if jti is None:
+        logger.warning(f'No jti provided by token {token}')
+        raise InvalidCredentials()
+    async with AsyncSessionFactory() as session:
+        token_record = await get_token_by_jti(jti, session)
+    if token_record is None:
+        logger.warning(f"No token provided")
+        raise InvalidCredentials()
+    if token_record.is_revoked:
+        logger.warning(f"Token with jti {jti} already revoked")
+        raise TokenRevoked()
+    if token_record.expires_at < datetime.now(timezone.utc):
+        logger.warning(f"Token with jti {jti} expired")
+        raise TokenExpired()
+    actor = Actor(user_id=token_record.user_id,
+                  merchant_id=token_record.merchant_id,
+                  scopes=token_record.scopes,
+                  jti=jti,
+                  token_type=token_record.token_type,
+                  is_platform=token_record.merchant_id is None)
+    return actor
+
+
+class require_scope:
+    def __init__(self, scope: str):
+        self.scope = scope
+
+    async def __call__(
+            self,
+            actor: Actor = Depends(get_current_actor),
+            db: AsyncSession = Depends(get_db),
+    ) -> Actor:
+        allowed = any(covers(s, self.scope) for s in actor.scopes)
+
+        if actor.is_platform:
+            entity_type, entity_id = "user", actor.user_id
+        else:
+            entity_type, entity_id = "merchant", actor.merchant_id  # type: ignore[assignment]
+
+        await create_audit_log(db, AuditLog(
+            entity_type=entity_type,
+            entity_id=entity_id,
+            action=self.scope,
+            actor_id=actor.user_id,
+            actor_type=actor_type(actor),
+            token_jti=actor.jti,
+            policy_decision="allowed" if allowed else "denied",
+            policy_reason="scope_ok" if allowed else f"missing_scope:{self.scope}",
+        ))
+
+        if not allowed:
+            logger.warning(f"Denied {self.scope} for jti {actor.jti}")
+            raise PermissionDenied()
+        return actor

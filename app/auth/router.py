@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
-from app.auth.service import register_user, login, issue_child_token
+from app.auth.service import register_user, login, issue_child_token, require_scope
 from app.core.database import get_db, AsyncSession
-from app.schemas.auth import RegisterRequest, LoginRequest, LoginResponse, IssueTokenRequest
+from app.schemas.auth import RegisterRequest, LoginRequest, LoginResponse, IssueRequest
 from app.core.logging import logger
 
 router = APIRouter(tags=['auth'])
@@ -20,7 +20,8 @@ async def login_user(request: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 
 @router.post('/auth/tokens', response_model=LoginResponse)
-async def token_attenuation(request: IssueTokenRequest, db: AsyncSession = Depends(get_db)):
+async def token_attenuation(request: IssueRequest, db: AsyncSession = Depends(get_db),
+                            actor=Depends(require_scope('tokens:issue'))):
     logger.info(f'user issue token request ')
-    return await issue_child_token(db, request.parent_jti, request.requested_scopes, request.token_type, request.name,
-                                   request.expires_in_minutes)  # need to change parentjti
+    return await issue_child_token(db, actor.jti, request.requested_scopes, request.token_type, request.name,
+                                   request.expires_in_minutes)
