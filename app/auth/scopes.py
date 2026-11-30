@@ -9,11 +9,15 @@ PLATFORM_ROLE_SCOPES: dict[str, list[str]] = {
 }
 
 MERCHANT_ROLE_SCOPES: dict[str, list[str]] = {
-    "merchant_admin": ["token:issue", "user:invite"],
+    "merchant_admin": ["tokens:issue", "users:invite"],
     "refund_manager": ["refund:read"],
     "settlement_viewer": ["settlements:read"],
     "staff": ["payments:read"],
 }
+
+NON_DELEGABLE_FOR_KEYS = {"tokens:issue", "users:invite"}
+API_KEY_DEFAULT_DAYS = 90
+API_KEY_MAX_DAYS = 365
 
 
 def build_scopes(platform_role: str | None, merchant_role: str | None) -> list[str]:
@@ -29,7 +33,7 @@ def build_scopes(platform_role: str | None, merchant_role: str | None) -> list[s
         raise UserHasNoRole()
 
 
-def valid_scope(scope: str) -> bool:
+def is_valid_scope(scope: str) -> bool:
     if scope == "*":
         return True
     parts = scope.split(":")
@@ -46,7 +50,7 @@ def valid_scope(scope: str) -> bool:
 
 
 def covers(parent_scope: str, child_scope: str) -> bool:
-    if not valid_scope(parent_scope) or not valid_scope(child_scope):
+    if not is_valid_scope(parent_scope) or not is_valid_scope(child_scope):
         return False
     if parent_scope == "*":
         return True
