@@ -7,7 +7,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     UniqueConstraint,
-    Index, CheckConstraint
+    Index, CheckConstraint, Nullable
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
@@ -141,7 +141,7 @@ class Token(Base):
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
-    name: Mapped[str] = mapped_column(String(100))
+    name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     jti: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     # JWT ID claim — unique per token
 

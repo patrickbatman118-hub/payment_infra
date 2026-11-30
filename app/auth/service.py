@@ -32,7 +32,7 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
 
 async def login(db: AsyncSession, email: str, password: str):
     user = await get_user_by_email(email, db)
-    if not user or not user.is_active or verify_password(password, user.password_hash):
+    if not user or not user.is_active or not verify_password(password, user.password_hash):
         logger.warning(f"Invalid credentials")
         raise InvalidCredentials()
     jti = str(uuid.uuid4())
