@@ -1,3 +1,4 @@
+from decimal import ROUND_HALF_UP, Decimal
 from app.core.database import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import MerchantNotFound, MerchantNotActive, KYCNotApproved, CustomerNotFound, CustomerBlocked, \
@@ -12,7 +13,7 @@ from typing import Any
 
 from app.payments.repository import get_merchant, get_customer, get_payment, create_payment_with_history, \
     update_payment_status, create_payment_status_history, get_last_running_balance, create_ledger_transaction, \
-    create_ledger_entry, create_outbox_event
+    create_ledger_entry, create_outbox_event, get_payment_with_id
 
 
 async def simulate_gateway_call(payment: Payment) -> dict[str, Any]:
@@ -75,18 +76,18 @@ async def initiate_payment(db: AsyncSession, merchant_id: uuid.UUID, customer_id
 
 
 async def process_payment(db: AsyncSession, payment_id: uuid.UUID) -> Payment:
-    payment = await db.get(Payment, payment_id)
-    if not payment:
-        logger.warning(f"Payment {payment_id} not found for processing")
-        raise PaymentNotFound(payment_id)
-    merchant = await get_merchant(payment.merchant_id, db)
-    if not merchant:
-        logger.warning(f'Merchant {payment.merchant_id} not found')
-        raise MerchantNotFound(payment.merchant_id)
-    if payment.status != 'initiated':
-        logger.warning(f'Payment is already {payment.status}')
-        raise InvalidPaymentStatus(payment.id)
     async with db.begin():
+        payment = await get_payment_with_id(db, payment_id)
+        if not payment:
+            logger.warning(f"Payment {payment_id} not found for processing")
+            raise PaymentNotFound(payment_id)
+        merchant = await get_merchant(payment.merchant_id, db)
+        if not merchant:
+            logger.warning(f'Merchant {payment.merchant_id} not found')
+            raise MerchantNotFound(payment.merchant_id)
+        if payment.status != 'initiated':
+            logger.warning(f'Payment is already {payment.status}')
+            raise InvalidPaymentStatus(payment.id)
         await update_payment_status(payment, 'processing')
         await create_payment_status_history(payment.id, 'initiated', 'processing', 'system',
                                             'Payment processing started', db)
@@ -112,7 +113,7 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID) -> Payment:
             await create_payment_status_history(payment.id, 'processing', 'success', 'system',
                                                 'Gateway confirmed payment', db)
 
-            platform_fee = payment.amount * merchant.fee_percentage
+            platform_fee = (payment.amount * merchant.fee_percentage).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             merchant_receives = payment.amount - platform_fee
 
             customer_balance = await get_last_running_balance(db, payment.customer_id)

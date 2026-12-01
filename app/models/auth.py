@@ -133,7 +133,7 @@ class Token(Base):
 
     __table_args__ = (Index('Idx_Parent_tkn', 'parent_token_id', postgresql_where=text('parent_token_id IS NOT NULL')),
                       CheckConstraint("token_type IN ('session','api_key')", name='chk_token_type'),
-                      CheckConstraint("((token_type = 'api_key') = (name IS NOT NULL))", name='chk_api_key_name'),
+                      CheckConstraint("(token_type != 'api_key' or name IS NOT NULL)", name='chk_api_key_name'),
                       )
 
     id: Mapped[uuid.UUID] = mapped_column(

@@ -14,9 +14,11 @@ class RegisterRequest(BaseModel):
             raise ValueError('Passwords do not match')
         return self
 
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
 
 class LoginResponse(BaseModel):
     access_token: str
@@ -24,3 +26,22 @@ class LoginResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class IssueRequest(BaseModel):
+    requested_scopes: list[str]
+    token_type: str
+    name: str | None = None
+    expires_in_minutes: int | None = None
+
+    @model_validator(mode='after')
+    def check_type(self):
+        if self.token_type not in ['api_key', 'session']:
+            raise ValueError('Token type not supported')
+        return self
+
+    @model_validator(mode='after')
+    def check_name(self):
+        if self.token_type == 'api_key' and self.name is None:
+            raise ValueError('Name required for this token')
+        return self

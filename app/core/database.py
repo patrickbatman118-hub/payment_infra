@@ -11,7 +11,7 @@ engine = create_async_engine(
     max_overflow=20,
 )
 
-AsyncSessionFactory = async_sessionmaker(
+AsyncSessionFactory: async_sessionmaker[AsyncSession] = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
     expire_on_commit=False,

@@ -19,4 +19,5 @@ dependencies = [
     "structlog>=26.1.0",
     "uvicorn>=0.52.1",
     "mypy>=1.11",
+    "python-multipart>=0.0.34",
 ]
