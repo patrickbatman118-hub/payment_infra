@@ -23,7 +23,7 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
                         phone_number: str | None) -> User | None:
     user = await get_user_by_email(email, db)
     if user:
-        logger.warning(f"User with email {email} already exists")
+        logger.warning(f"User email already exists")
         raise UserEmailAlreadyExists(email)
     hashed_pass = hash_password(password)
     user = User(
@@ -33,7 +33,7 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
         phone=phone_number
     )
     user = await create_user(user, db)
-    logger.info(f"Created new user with email {email}")
+    logger.info(f"Created new user")
     return user
 
 
@@ -44,6 +44,9 @@ async def login(db: AsyncSession, email: str, password: str):
         raise InvalidCredentials()
     jti = str(uuid.uuid4())
     merchant_user = await get_merchant_user_by_user_id(user.id, db)
+    if merchant_user and not merchant_user.is_active:
+        logger.warning(f"User {user.id} is not an active merchant user")
+        raise InvalidCredentials()
     scopes = build_scopes(user.platform_role, merchant_user.role if merchant_user else None)
     token = Token(jti=jti,
                   user_id=user.id,
@@ -112,6 +115,9 @@ async def issue_child_token(db: AsyncSession, parent_jti: str, requested_scopes:
         if expiry > parent_token.expires_at:
             logger.warning(f"Expiry Limit reached")
             raise InvalidExpiry()
+    else:
+        logger.warning(f"Token Type doesn't support for delegation")
+        raise InvalidCredentials()
     jti = str(uuid.uuid4())
     token = Token(jti=jti,
                   user_id=parent_token.user_id,
@@ -154,14 +160,14 @@ async def check_access(db: AsyncSession, actor: Actor, required_scope, resource_
             raise ResourceNotFound()
 
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 async def get_current_actor(token: str = Depends(oauth2_scheme)):
     payload = decode_access_token(token)
     jti = payload.get('jti')
     if jti is None:
-        logger.warning(f'No jti provided by token {token}')
+        logger.warning(f'No jti provided by token')
         raise InvalidCredentials()
     async with AsyncSessionFactory() as session:
         token_record = await get_token_by_jti(jti, session)

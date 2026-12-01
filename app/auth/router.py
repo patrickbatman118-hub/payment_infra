@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends
+from fastapi.security import OAuth2PasswordRequestForm
+
 from app.auth.service import register_user, login, issue_child_token, require_scope
 from app.core.database import get_db, AsyncSession
 from app.schemas.auth import RegisterRequest, LoginRequest, LoginResponse, IssueRequest
@@ -13,10 +15,10 @@ async def user_registration(request: RegisterRequest, db: AsyncSession = Depends
     return await register_user(db, request.email, request.password, request.name, request.phone)
 
 
-@router.post('/login', response_model=LoginResponse)
-async def login_user(request: LoginRequest, db: AsyncSession = Depends(get_db)):
+@router.post('/auth/login', response_model=LoginResponse)
+async def login_user(request: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = Depends(get_db)):
     logger.info(f'user login request ')
-    return await login(db, request.email, request.password)
+    return await login(db, request.username, request.password)
 
 
 @router.post('/auth/tokens', response_model=LoginResponse)

@@ -24,11 +24,11 @@ def build_scopes(platform_role: str | None, merchant_role: str | None) -> list[s
     if platform_role:
         if not platform_role in PLATFORM_ROLE_SCOPES:
             raise InvalidRole()
-        return PLATFORM_ROLE_SCOPES[platform_role]
+        return PLATFORM_ROLE_SCOPES[platform_role].copy()
     elif merchant_role:
         if not merchant_role in MERCHANT_ROLE_SCOPES:
             raise InvalidRole()
-        return MERCHANT_ROLE_SCOPES[merchant_role]
+        return MERCHANT_ROLE_SCOPES[merchant_role].copy()
     else:
         raise UserHasNoRole()
 
