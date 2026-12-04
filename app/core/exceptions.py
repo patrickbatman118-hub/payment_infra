@@ -207,6 +207,22 @@ class MissingResourceContext(AuthException):
 
 async def auth_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
-        status_code=getattr(exc, 'status_code', 401),
+        status_code=getattr(exc, 'status_code', 500),
         content={'Message': getattr(exc, 'detail', str(exc))}
     )
+
+class MerchantException(Exception):
+    status_code = 500
+
+
+class DuplicateMerchant(MerchantException):
+    status_code = 409
+    detail = 'Merchant already exists'
+
+async def merchant_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=getattr(exc, 'status_code', 500),
+        content={'Message': getattr(exc, 'detail', str(exc))}
+    )
+
+

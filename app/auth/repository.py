@@ -1,11 +1,9 @@
 import uuid
 from sqlalchemy import text
-
 from app.models import MerchantUser, AuditLog
 from app.models.auth import User, Token
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from app.core.logging import logger
 
 
 async def get_user_by_email(email: str, db: AsyncSession) -> User | None:
