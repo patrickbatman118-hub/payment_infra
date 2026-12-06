@@ -18,14 +18,15 @@ async def initiate_payment_endpoint(request: PaymentInitiateRequest, db: AsyncSe
                                     actor=Depends(require_scope('payments:initiate'))):
     logger.info(f"Initiating payment for Merchant {request.merchant_id} and Customer {request.customer_id}")
     return await initiate_payment(
+        db,
+        actor,
         merchant_id=actor.merchant_id,
         customer_id=request.customer_id,
         amount=request.amount,
         payment_method=request.payment_method,
         idempotency_key=request.idempotency_key,
         payment_method_meta=request.payment_method_meta,
-        currency=request.currency,
-        db=db
+        currency=request.currency
     )
 
 
@@ -37,7 +38,7 @@ async def process_payment_request(payment_id: uuid.UUID, request: PaymentProcess
     if not payment:
         raise ResourceNotFound()
     await check_access(db, actor, "payments:process", payment.merchant_id, "payment", payment_id)
-    return await process_payment(db, payment_id)
+    return await process_payment(db, payment_id, actor)
 
 
 @router.get('/payments/{payment_id}', response_model=PaymentProcessResponse)

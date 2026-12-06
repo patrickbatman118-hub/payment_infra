@@ -43,16 +43,9 @@ async def update_payment_status(payment: Payment, new_status: str):
     payment.updated_at = datetime.now(timezone.utc)
 
 
-async def create_payment_status_history(payment_id: uuid.UUID, from_status: str, to_status: str, triggered_by: str,
-                                        reason: str, db: AsyncSession):
-    history = PaymentStatusHistory(
-        payment_id=payment_id,
-        from_status=from_status,
-        to_status=to_status,
-        triggered_by=triggered_by,
-        reason=reason
-    )
+async def create_payment_status_history(history: PaymentStatusHistory, db: AsyncSession):
     db.add(history)
+    await db.flush()
 
 
 async def create_ledger_transaction(payment_id: uuid.UUID, entry_type: str, description: str, effective_date: datetime,
