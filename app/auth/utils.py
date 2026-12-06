@@ -1,3 +1,5 @@
+import secrets
+
 import bcrypt
 from jose import jwt, JWTError, ExpiredSignatureError
 from datetime import datetime, timedelta, timezone
@@ -37,3 +39,9 @@ def decode_access_token(token: str):
         raise TokenExpired()
     except JWTError:
         raise InvalidCredentials()
+
+
+def generate_random_password() -> tuple[str, str]:
+    raw_pass = secrets.token_urlsafe(12)
+    hashed_pass = hash_password(raw_pass)
+    return raw_pass, hashed_pass

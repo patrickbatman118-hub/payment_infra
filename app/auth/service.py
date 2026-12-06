@@ -24,7 +24,7 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
     user = await get_user_by_email(email, db)
     if user:
         logger.warning(f"User email already exists")
-        raise UserEmailAlreadyExists(email)
+        raise UserEmailAlreadyExists()
     hashed_pass = hash_password(password)
     user = User(
         email=email,

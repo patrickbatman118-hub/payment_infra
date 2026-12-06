@@ -16,16 +16,8 @@ class MerchantNotFound(PaymentInfraException):
         super().__init__(f"Merchant {merchant_id} not found")
 
 
-class MerchantAlreadyExists(PaymentInfraException):
-    status_code: int = 409
-
-    def __init__(self, email: str):
-        self.email = email
-        super().__init__(f"Merchant with email {email} already exists")
-
-
 class MerchantNotActive(PaymentInfraException):
-    status_code: int = 403
+    status_code: int = 409
 
     def __init__(self, merchant_id: UUID):
         self.merchant_id = merchant_id
@@ -33,7 +25,7 @@ class MerchantNotActive(PaymentInfraException):
 
 
 class KYCNotApproved(PaymentInfraException):
-    status_code: int = 403
+    status_code: int = 409
 
     def __init__(self, merchant_id: UUID):
         self.merchant_id = merchant_id
@@ -114,10 +106,7 @@ class AuthException(Exception):
 
 class UserEmailAlreadyExists(AuthException):
     status_code = 409
-
-    def __init__(self, email: str):
-        self.email = email
-        super().__init__(f'User with email {email} already exists')
+    Detail = 'Unable Process Request'
 
 
 class UserNotFound(AuthException):
@@ -211,6 +200,7 @@ async def auth_exception_handler(request: Request, exc: Exception) -> JSONRespon
         content={'Message': getattr(exc, 'detail', str(exc))}
     )
 
+
 class MerchantException(Exception):
     status_code = 500
 
@@ -219,10 +209,17 @@ class DuplicateMerchant(MerchantException):
     status_code = 409
     detail = 'Merchant already exists'
 
+
+class InvalidMerchantState(MerchantException):
+    status_code = 409
+
+    def __init__(self, merchant_id: UUID):
+        self.merchant_id = merchant_id
+        super().__init__(f"Merchant with id {merchant_id} is not in submitted KYC status")
+
+
 async def merchant_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=getattr(exc, 'status_code', 500),
         content={'Message': getattr(exc, 'detail', str(exc))}
     )
-
-
