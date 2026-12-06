@@ -106,7 +106,7 @@ class AuthException(Exception):
 
 class UserEmailAlreadyExists(AuthException):
     status_code = 409
-    Detail = 'Unable Process Request'
+    detail = 'Unable Process Request'
 
 
 class UserNotFound(AuthException):

@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, EmailStr, model_validator
+from uuid import UUID
+
+from pydantic import BaseModel, Field, EmailStr, model_validator, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -45,3 +47,24 @@ class IssueRequest(BaseModel):
         if self.token_type == 'api_key' and self.name is None:
             raise ValueError('Name required for this token')
         return self
+
+
+class UserInviteRequest(BaseModel):
+    email: EmailStr
+    role: str = 'staff'
+    name: str
+    phone: str = Field(min_length=10, max_length=10)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, v: str) -> str:
+        if not v.isdigit():
+            raise ValueError("Phone number must contain only digits")
+        return v
+
+
+class UserInviteResponse(BaseModel):
+    user_id: UUID
+    email: str
+    role: str
+    generated_password: str

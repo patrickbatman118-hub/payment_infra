@@ -9,7 +9,7 @@ PLATFORM_ROLE_SCOPES: dict[str, list[str]] = {
 }
 
 MERCHANT_ROLE_SCOPES: dict[str, list[str]] = {
-    "merchant_admin": ["tokens:issue", "users:invite"],
+    "merchant_admin": ["tokens:issue", "users:invite", "payments:read"],
     "refund_manager": ["refund:read"],
     "settlement_viewer": ["settlements:read"],
     "staff": ["payments:read"],

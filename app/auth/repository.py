@@ -1,5 +1,8 @@
 import uuid
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.core.exceptions import UserEmailAlreadyExists
 from app.models import MerchantUser, AuditLog
 from app.models.auth import User, Token
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,5 +65,26 @@ async def get_merchant_user_by_user_id(user_id: uuid.UUID, db: AsyncSession) -> 
 
 
 async def create_audit_log(db: AsyncSession, log: AuditLog):
+    db.add(log)
+    await db.commit()
+
+
+async def add_user(user: User, db: AsyncSession):
+    try:
+        db.add(user)
+        await db.flush()
+        return user
+    except IntegrityError:
+        await db.rollback()
+        raise UserEmailAlreadyExists()
+
+
+async def add_merchant_user(merchant_user: MerchantUser, db: AsyncSession):
+    db.add(merchant_user)
+    await db.flush()
+    return merchant_user
+
+
+async def add_audit_log(db: AsyncSession, log):
     db.add(log)
     await db.commit()
