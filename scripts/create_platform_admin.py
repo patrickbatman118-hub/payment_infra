@@ -1,6 +1,5 @@
 import asyncio
 from getpass import getpass
-
 from app.auth.repository import create_user, get_user_by_email
 from app.auth.utils import hash_password
 from app.core.database import AsyncSessionFactory, engine

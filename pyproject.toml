@@ -18,6 +18,27 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.51",
     "structlog>=26.1.0",
     "uvicorn>=0.52.1",
-    "mypy>=1.11",
     "python-multipart>=0.0.34",
 ]
+
+[dependency-groups]
+# Type stubs for this project's deps (not tools). mypy itself is installed globally.
+dev = ["types-python-jose>=3.5.0.20260408"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["app", "scripts"]
+python_executable = ".venv/bin/python"
+plugins = ["pydantic.mypy", "sqlalchemy.ext.mypy.plugin"]
+namespace_packages = true
+explicit_package_bases = true
+check_untyped_defs = true
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_optional = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
