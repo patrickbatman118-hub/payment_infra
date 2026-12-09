@@ -5,14 +5,28 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.logging import logger
-from app.auth.repository import get_user_by_email, create_token_record, create_user, get_token_by_jti, \
-    revoke_token_tree, get_merchant_user_by_user_id, create_audit_log, add_user, add_merchant_user, add_audit_log
+from app.auth.repository import (
+    get_user_by_email,
+    create_token_record,
+    create_user,
+    get_token_by_jti,
+    revoke_token_tree,
+    get_merchant_user_by_user_id,
+    create_audit_log,
+    add_user,
+    add_merchant_user,
+    add_audit_log,
+    revoke_single_token,
+    add_audit_log_flush,
+    list_tokens_by_user_id,
+)
 from app.core.exceptions import UserEmailAlreadyExists, UserNotFound, InvalidCredentials, TokenNotFound, \
     TokenAlreadyRevoked, InvalidScope, InvalidExpiry, InvalidParentToken, TokenExpired, TokenRevoked, ScopeEscalation, \
     NonDelegableScope, InvalidTokenName, ResourceNotFound, PermissionDenied, MissingResourceContext
 from app.auth.utils import hash_password, create_access_token, verify_password, decode_access_token, \
     generate_random_password
 from app.models import User, Token, AuditLog, MerchantUser
+from sqlalchemy import select
 from app.core.config import settings
 from app.auth.scopes import build_scopes, is_valid_scope, is_subset, covers, NON_DELEGABLE_FOR_KEYS, \
     API_KEY_DEFAULT_DAYS, \
@@ -271,3 +285,79 @@ class require_scope:
             logger.warning(f"Denied {self.scope} for jti {actor.jti}")
             raise PermissionDenied()
         return actor
+
+
+async def logout_current_token(db: AsyncSession, actor: Actor) -> dict:
+    async with db.begin():
+        token = await get_token_by_jti(actor.jti, db)
+        if not token:
+            logger.warning("Token not found during logout")
+            raise TokenNotFound()
+        if token.is_revoked:
+            logger.warning("Token already revoked during logout")
+            raise TokenAlreadyRevoked()
+        await revoke_single_token(token.id, actor.user_id, "logout", db)
+        audit_log = AuditLog(
+            entity_type="token",
+            entity_id=token.id,
+            action="token_logout",
+            policy_decision="allowed",
+            actor_id=actor.user_id,
+            actor_type=actor_type(actor),
+            token_jti=actor.jti,
+        )
+        await add_audit_log_flush(db, audit_log)
+    logger.info("Token logged out")
+    return {"message": "logged out"}
+
+
+async def list_my_tokens(
+    db: AsyncSession,
+    actor: Actor,
+    include_revoked: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[dict]:
+    if limit < 0:
+        limit = 0
+    if limit > 100:
+        limit = 100
+    if offset < 0:
+        offset = 0
+    tokens = await list_tokens_by_user_id(
+        actor.user_id, db, include_revoked=include_revoked, limit=limit, offset=offset
+    )
+    parent_ids = [t.parent_token_id for t in tokens if t.parent_token_id is not None]
+    parent_jti_map: dict[uuid.UUID, str] = {}
+    if parent_ids:
+        # resolve parent jtis in one query
+        result = await db.execute(select(Token.jti, Token.id).where(Token.id.in_(parent_ids)))
+        for jti_val, tid_val in result.all():
+            parent_jti_map[tid_val] = jti_val
+    items: list[dict] = []
+    for t in tokens:
+        items.append(
+            {
+                "jti": t.jti,
+                "token_type": t.token_type,
+                "name": t.name,
+                "scopes": t.scopes,
+                "merchant_id": t.merchant_id,
+                "parent_jti": parent_jti_map.get(t.parent_token_id) if t.parent_token_id else None,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+                "expires_at": t.expires_at.isoformat() if t.expires_at else None,
+                "is_revoked": t.is_revoked,
+            }
+        )
+    return items
+
+
+async def get_me(actor: Actor) -> dict:
+    return {
+        "user_id": actor.user_id,
+        "merchant_id": actor.merchant_id,
+        "scopes": actor.scopes,
+        "token_type": actor.token_type,
+        "jti": actor.jti,
+        "is_platform": actor.is_platform,
+    }

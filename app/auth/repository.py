@@ -1,7 +1,6 @@
 import uuid
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-
 from app.core.exceptions import UserEmailAlreadyExists
 from app.models import MerchantUser, AuditLog
 from app.models.auth import User, Token
@@ -88,3 +87,45 @@ async def add_merchant_user(merchant_user: MerchantUser, db: AsyncSession):
 async def add_audit_log(db: AsyncSession, log):
     db.add(log)
     await db.commit()
+
+async def revoke_single_token(token_id: uuid.UUID, revoked_by: uuid.UUID, reason: str, db: AsyncSession) -> None:
+    result = await db.execute(
+        text("""
+             UPDATE tokens
+             SET is_revoked        = TRUE,
+                 revoked_at        = NOW(),
+                 revoked_by        = :revoked_by,
+                 revocation_reason = :reason
+             WHERE id = :token_id
+               AND is_revoked = FALSE
+             """),
+        {"token_id": str(token_id), "revoked_by": str(revoked_by), "reason": reason},
+    )
+    await db.flush()
+
+
+async def add_audit_log_flush(db: AsyncSession, log: AuditLog) -> AuditLog:
+    db.add(log)
+    await db.flush()
+    return log
+
+
+async def list_tokens_by_user_id(
+    user_id: uuid.UUID,
+    db: AsyncSession,
+    include_revoked: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Token]:
+    stmt = select(Token).where(Token.user_id == user_id)
+    if not include_revoked:
+        stmt = stmt.where(Token.is_revoked.is_(False))
+    stmt = stmt.order_by(Token.created_at.desc()).limit(limit).offset(offset)
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_token_id_by_jti(jti: str, db: AsyncSession) -> Token | None:
+    # reuse get_token_by_jti semantics; kept explicit for clarity
+    result = await db.execute(select(Token).where(Token.jti == jti))
+    return result.scalar_one_or_none()

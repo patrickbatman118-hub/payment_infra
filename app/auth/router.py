@@ -1,10 +1,28 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.auth.service import register_user, login, issue_child_token, require_scope, invite_user
+from app.auth.service import (
+    register_user,
+    login,
+    issue_child_token,
+    require_scope,
+    invite_user,
+    logout_current_token,
+    list_my_tokens,
+    get_me,
+    get_current_actor,
+)
 from app.core.database import get_db, AsyncSession
-from app.schemas.auth import RegisterRequest, LoginRequest, LoginResponse, IssueRequest, UserInviteRequest, \
-    UserInviteResponse
+from app.schemas.auth import (
+    RegisterRequest,
+    LoginRequest,
+    LoginResponse,
+    IssueRequest,
+    UserInviteRequest,
+    UserInviteResponse,
+    TokenListResponse,
+    MeResponse,
+)
 from app.core.logging import logger
 
 router = APIRouter(tags=['auth'])
@@ -35,3 +53,28 @@ async def user_invite_endpoint(request: UserInviteRequest, db: AsyncSession = De
                                actor=Depends(require_scope('users:invite'))):
     logger.info(f'user invite request ')
     return await invite_user(db, actor, request.email, request.name, request.phone, request.role)
+
+
+@router.post('/auth/logout')
+async def logout_endpoint(db: AsyncSession = Depends(get_db), actor=Depends(get_current_actor)):
+    logger.info('user logout request')
+    return await logout_current_token(db, actor)
+
+
+@router.get('/auth/tokens', response_model=TokenListResponse)
+async def list_tokens_endpoint(
+    include_revoked: bool = False,
+    limit: int = Query(50, ge=0, le=100),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    actor=Depends(get_current_actor),
+):
+    logger.info('list tokens request')
+    tokens = await list_my_tokens(db, actor, include_revoked=include_revoked, limit=limit, offset=offset)
+    return TokenListResponse(tokens=tokens)
+
+
+@router.get('/auth/me', response_model=MeResponse)
+async def me_endpoint(actor=Depends(get_current_actor)):
+    logger.info('me request')
+    return await get_me(actor)

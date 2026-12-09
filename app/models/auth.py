@@ -7,7 +7,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     UniqueConstraint,
-    Index, CheckConstraint, Nullable
+    Index, CheckConstraint, Nullable, desc
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
@@ -134,6 +134,7 @@ class Token(Base):
     __table_args__ = (Index('Idx_Parent_tkn', 'parent_token_id', postgresql_where=text('parent_token_id IS NOT NULL')),
                       CheckConstraint("token_type IN ('session','api_key')", name='chk_token_type'),
                       CheckConstraint("(token_type != 'api_key' or name IS NOT NULL)", name='chk_api_key_name'),
+                      Index('Idx_User_id_Created_at','user_id',desc('created_at'))
                       )
 
     id: Mapped[uuid.UUID] = mapped_column(

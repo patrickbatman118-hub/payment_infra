@@ -15,6 +15,8 @@ ALLOWLIST_PATHS = {
     "/docs/oauth2-redirect",
     "/openapi.json",
     "/redoc",
+    "/health",
+    "/health/ready",
 }
 
 
