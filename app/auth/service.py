@@ -38,7 +38,7 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
                         phone_number: str | None) -> User | None:
     user = await get_user_by_email(email, db)
     if user:
-        logger.warning(f"User email already exists")
+        logger.warning("user_registration_failed", reason="email_already_exists")
         raise UserEmailAlreadyExists()
     hashed_pass = hash_password(password)
     user = User(
@@ -48,19 +48,19 @@ async def register_user(db: AsyncSession, email: str, password: str, name: str |
         phone=phone_number
     )
     user = await create_user(user, db)
-    logger.info(f"Created new user")
+    logger.info("user_registered", user_id=str(user.id))
     return user
 
 
 async def login(db: AsyncSession, email: str, password: str):
     user = await get_user_by_email(email, db)
     if not user or not user.is_active or not verify_password(password, user.password_hash):
-        logger.warning(f"Invalid credentials")
+        logger.warning("login_failed", reason="invalid_credentials")
         raise InvalidCredentials()
     jti = str(uuid.uuid4())
     merchant_user = await get_merchant_user_by_user_id(user.id, db)
     if merchant_user and not merchant_user.is_active:
-        logger.warning(f"User {user.id} is not an active merchant user")
+        logger.warning("login_failed", reason="inactive_merchant_membership", user_id=str(user.id))
         raise InvalidCredentials()
     scopes = build_scopes(user.platform_role, merchant_user.role if merchant_user else None)
     token = Token(jti=jti,
@@ -73,20 +73,20 @@ async def login(db: AsyncSession, email: str, password: str):
                   )
     token = await create_token_record(token, db)
     jwt = create_access_token(user.id, jti, token.scopes, token.merchant_id)
-    logger.info(f'jwt created for user with email {user.id}, jti: {jti}')
+    logger.info("login_succeeded", user_id=str(user.id), token_jti=jti, token_type=token.token_type)
     return jwt
 
 
 async def revoke_token(db: AsyncSession, jti: str, revoked_by: uuid.UUID, reason: str) -> int:
     token = await get_token_by_jti(jti, db)
     if not token:
-        logger.warning(f"Token with jti {jti} does not exist")
-        raise TokenNotFound(jti)
+        logger.warning("token_revoke_failed", reason="token_not_found")
+        raise TokenNotFound()
     if token.is_revoked:
-        logger.warning(f"Token with jti {jti} already revoked")
-        raise TokenAlreadyRevoked(jti)
+        logger.warning("token_revoke_failed", reason="token_already_revoked", token_jti=jti)
+        raise TokenAlreadyRevoked()
     revoked_tkns = await revoke_token_tree(token.id, revoked_by, reason, db)
-    logger.info(f'revoked {revoked_tkns} tokens with jti {jti}')
+    logger.info("tokens_revoked", revoked_count=revoked_tkns, token_jti=jti)
     return revoked_tkns
 
 
@@ -94,44 +94,44 @@ async def issue_child_token(db: AsyncSession, parent_jti: str, requested_scopes:
                             name: str | None, expires_in_minutes: int | None):
     parent_token = await get_token_by_jti(parent_jti, db)
     if not parent_token:
-        logger.warning(f"Token with jti {parent_jti} does not exist")
+        logger.warning("token_issue_failed", reason="parent_token_not_found")
         raise TokenNotFound()
     if parent_token.is_revoked:
-        logger.warning(f"Token with jti {parent_jti} already revoked")
+        logger.warning("token_issue_failed", reason="parent_token_revoked", parent_token_jti=parent_jti)
         raise TokenRevoked()
     if parent_token.expires_at < datetime.now(timezone.utc):
-        logger.warning(f'Token with jti {parent_jti} is expired')
+        logger.warning("token_issue_failed", reason="parent_token_expired", parent_token_jti=parent_jti)
         raise TokenExpired()
     if parent_token.token_type == 'api_key':
-        logger.warning(f"Token with jti {parent_jti} is an api_key")
+        logger.warning("token_issue_failed", reason="parent_token_not_delegable", parent_token_jti=parent_jti)
         raise InvalidParentToken()
     if any(not is_valid_scope(scope) for scope in requested_scopes) or requested_scopes == []:
-        logger.warning(f"Token with jti {parent_jti} is an invalid scope")
+        logger.warning("token_issue_failed", reason="invalid_scope", parent_token_jti=parent_jti)
         raise InvalidScope()
     if not is_subset(requested_scopes, parent_token.scopes):
-        logger.warning(f"Token with jti {parent_jti} is an cannot escalate")
+        logger.warning("token_issue_failed", reason="scope_escalation", parent_token_jti=parent_jti)
         raise ScopeEscalation()
     if token_type == 'api_key':
         if any(requested_scope in NON_DELEGABLE_FOR_KEYS for requested_scope in requested_scopes):
-            logger.warning(f"Token Type doesn't support for delegation")
+            logger.warning("token_issue_failed", reason="non_delegable_scope", parent_token_jti=parent_jti)
             raise NonDelegableScope()
         if name is None:
-            logger.warning(f"Token with jti {parent_jti} is an invalid/No name")
+            logger.warning("token_issue_failed", reason="missing_token_name", parent_token_jti=parent_jti)
             raise InvalidTokenName()
         delta = (timedelta(minutes=expires_in_minutes) if expires_in_minutes else timedelta(days=API_KEY_DEFAULT_DAYS))
         expiry = datetime.now(timezone.utc) + delta
         if delta > timedelta(days=API_KEY_MAX_DAYS):
-            logger.warning(f"Expiry Limit reached")
+            logger.warning("token_issue_failed", reason="invalid_expiry", parent_token_jti=parent_jti)
             raise InvalidExpiry()
     elif token_type == 'session':
         expiry = datetime.now(timezone.utc) + (
             timedelta(minutes=expires_in_minutes) if expires_in_minutes else timedelta(
                 minutes=settings.access_token_expire_minutes))
         if expiry > parent_token.expires_at:
-            logger.warning(f"Expiry Limit reached")
+            logger.warning("token_issue_failed", reason="invalid_expiry", parent_token_jti=parent_jti)
             raise InvalidExpiry()
     else:
-        logger.warning(f"Token Type doesn't support for delegation")
+        logger.warning("token_issue_failed", reason="invalid_token_type", parent_token_jti=parent_jti)
         raise InvalidCredentials()
     jti = str(uuid.uuid4())
     token = Token(jti=jti,
@@ -145,14 +145,14 @@ async def issue_child_token(db: AsyncSession, parent_jti: str, requested_scopes:
     token = await create_token_record(token, db)
     jwt = create_access_token(parent_token.user_id, jti=token.jti, scopes=requested_scopes,
                               merchant_id=token.merchant_id)
-    logger.info(f'created new {token_type} token with jti {token.jti} with parent jti {parent_jti}')
+    logger.info("token_issued", token_jti=token.jti, parent_token_jti=parent_jti, token_type=token_type)
     return jwt
 
 
 async def invite_user(db: AsyncSession, actor: Actor, email: str, name: str | None,
                       phone: str | None, role: str):
     if actor.merchant_id is None:
-        logger.warning(f"User can only be invited by merchant")
+        logger.warning("user_invite_failed", reason="missing_merchant_context", actor_user_id=str(actor.user_id))
         raise PermissionDenied()
     role_scopes = build_scopes(None, role)
     if not is_subset(role_scopes, actor.scopes):
@@ -166,12 +166,12 @@ async def invite_user(db: AsyncSession, actor: Actor, email: str, name: str | No
                              token_jti=actor.jti,
                              )
         await create_audit_log(db, audit_log)
-        logger.warning(f"Merchant admin can only invite staff members")
+        logger.warning("user_invite_denied", reason="scope_escalation", actor_user_id=str(actor.user_id))
         raise ScopeEscalation()
     async with db.begin():
         user = await get_user_by_email(email, db)
         if user:
-            logger.warning(f"User email already exists")
+            logger.warning("user_invite_failed", reason="email_already_exists")
             raise UserEmailAlreadyExists()
         raw_pass, hashed_pass = generate_random_password()
         user = User(
@@ -214,14 +214,14 @@ async def check_access(db: AsyncSession, actor: Actor, required_scope, resource_
     if output:
         return actor
     else:
-        if reason == 'missing_scope':
-            logger.warning(f'No scope provided by actor {actor.user_id}')
+        if reason == "missing_scope":
+            logger.warning("access_denied", reason=reason, actor_user_id=str(actor.user_id), required_scope=required_scope)
             raise PermissionDenied()
-        elif reason == 'missing_resource_merchant_id':
-            logger.warning(f'No resource provided by actor {actor.user_id}')
+        elif reason == "missing_resource_merchant_id":
+            logger.warning("access_denied", reason=reason, actor_user_id=str(actor.user_id), required_scope=required_scope)
             raise MissingResourceContext()
         else:
-            logger.warning(f'Permission Denied')
+            logger.warning("access_denied", reason=reason, actor_user_id=str(actor.user_id), required_scope=required_scope)
             raise ResourceNotFound()
 
 
@@ -232,18 +232,18 @@ async def get_current_actor(token: str = Depends(oauth2_scheme)):
     payload = decode_access_token(token)
     jti = payload.get('jti')
     if jti is None:
-        logger.warning(f'No jti provided by token')
+        logger.warning("token_auth_failed", reason="missing_jti")
         raise InvalidCredentials()
     async with AsyncSessionFactory() as session:
         token_record = await get_token_by_jti(jti, session)
     if token_record is None:
-        logger.warning(f"No token provided")
+        logger.warning("token_auth_failed", reason="token_not_found")
         raise InvalidCredentials()
     if token_record.is_revoked:
-        logger.warning(f"Token with jti {jti} already revoked")
+        logger.warning("token_auth_failed", reason="token_revoked", token_jti=jti)
         raise TokenRevoked()
     if token_record.expires_at < datetime.now(timezone.utc):
-        logger.warning(f"Token with jti {jti} expired")
+        logger.warning("token_auth_failed", reason="token_expired", token_jti=jti)
         raise TokenExpired()
     actor = Actor(user_id=token_record.user_id,
                   merchant_id=token_record.merchant_id,
@@ -282,7 +282,7 @@ class require_scope:
         ))
 
         if not allowed:
-            logger.warning(f"Denied {self.scope} for jti {actor.jti}")
+            logger.warning("scope_denied", required_scope=self.scope, actor_user_id=str(actor.user_id), token_jti=actor.jti)
             raise PermissionDenied()
         return actor
 
@@ -291,10 +291,10 @@ async def logout_current_token(db: AsyncSession, actor: Actor) -> dict:
     async with db.begin():
         token = await get_token_by_jti(actor.jti, db)
         if not token:
-            logger.warning("Token not found during logout")
+            logger.warning("logout_failed", reason="token_not_found")
             raise TokenNotFound()
         if token.is_revoked:
-            logger.warning("Token already revoked during logout")
+            logger.warning("logout_failed", reason="token_already_revoked", token_jti=actor.jti)
             raise TokenAlreadyRevoked()
         await revoke_single_token(token.id, actor.user_id, "logout", db)
         audit_log = AuditLog(
@@ -307,7 +307,7 @@ async def logout_current_token(db: AsyncSession, actor: Actor) -> dict:
             token_jti=actor.jti,
         )
         await add_audit_log_flush(db, audit_log)
-    logger.info("Token logged out")
+    logger.info("logout_succeeded", actor_user_id=str(actor.user_id), token_jti=actor.jti)
     return {"message": "logged out"}
 
 

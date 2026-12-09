@@ -1,225 +1,188 @@
-from uuid import UUID
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from decimal import Decimal
 
 
 class PaymentInfraException(Exception):
     status_code: int = 500
+    detail: str = "Request could not be processed"
 
 
 class MerchantNotFound(PaymentInfraException):
-    status_code: int = 404
-
-    def __init__(self, merchant_id: UUID):
-        self.merchant_id = merchant_id
-        super().__init__(f"Merchant {merchant_id} not found")
+    status_code = 404
+    detail = "Merchant not found"
 
 
 class MerchantNotActive(PaymentInfraException):
-    status_code: int = 409
-
-    def __init__(self, merchant_id: UUID):
-        self.merchant_id = merchant_id
-        super().__init__(f"Merchant {merchant_id} is not active")
+    status_code = 409
+    detail = "Merchant is not active"
 
 
 class KYCNotApproved(PaymentInfraException):
-    status_code: int = 409
-
-    def __init__(self, merchant_id: UUID):
-        self.merchant_id = merchant_id
-        super().__init__(f"Merchant {merchant_id} KYC not approved")
+    status_code = 409
+    detail = "Merchant KYC not approved"
 
 
 class CustomerNotFound(PaymentInfraException):
-    status_code: int = 404
-
-    def __init__(self, customer_id: UUID):
-        self.customer_id = customer_id
-        super().__init__(f"Customer {customer_id} not found")
+    status_code = 404
+    detail = "Customer not found"
 
 
 class CustomerBlocked(PaymentInfraException):
-    status_code: int = 403
-
-    def __init__(self, customer_id: UUID):
-        self.customer_id = customer_id
-        super().__init__(f"Customer {customer_id} is blocked")
+    status_code = 403
+    detail = "Customer is blocked"
 
 
 class TransactionLimitExceeded(PaymentInfraException):
-    status_code: int = 422
-
-    def __init__(self, merchant_id: UUID, amount: Decimal):
-        self.merchant_id = merchant_id
-        self.amount = amount
-        super().__init__(f"Transaction amount {amount} exceeds limit for merchant {merchant_id}")
+    status_code = 422
+    detail = "Transaction amount exceeds limit"
 
 
 class PaymentNotFound(PaymentInfraException):
-    status_code: int = 404
-
-    def __init__(self, payment_id: UUID):
-        self.payment_id = payment_id
-        super().__init__(f"Payment with id {payment_id} not found")
+    status_code = 404
+    detail = "Payment not found"
 
 
 class DuplicatePayment(PaymentInfraException):
-    status_code: int = 409
-
-    def __init__(self, idempotency_key: str):
-        self.idempotency_key = idempotency_key
-        super().__init__(f"Duplicate payment {idempotency_key}")
+    status_code = 409
+    detail = "Duplicate payment request"
 
 
 class InvalidPaymentStatus(PaymentInfraException):
-    status_code: int = 409
-
-    def __init__(self, payment_id: UUID):
-        self.payment_id = payment_id
-        super().__init__(f'Invalid status for {payment_id}')
+    status_code = 409
+    detail = "Invalid payment status"
 
 
 class LedgerImbalanceError(PaymentInfraException):
-    status_code: int = 500
-
-    def __init__(self, payment_id: UUID, total_debits: Decimal, total_credits: Decimal):
-        self.payment_id = payment_id
-        self.total_debits = total_debits
-        self.total_credits = total_credits
-        super().__init__(
-            f'Ledger Imbalance Detected, Payment:{payment_id}, Total_Debits: {total_debits}, Total_Credits: {total_credits}')
+    status_code = 500
+    detail = "Internal server error"
 
 
 async def payment_infra_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
-        status_code=getattr(exc, 'status_code', 500),
-        content={"Message": str(exc)}
+        status_code=getattr(exc, "status_code", 500),
+        content={"message": getattr(exc, "detail", "Request could not be processed")},
     )
 
 
 class AuthException(Exception):
     status_code = 401
-    pass
+    detail = "Authentication failed"
 
 
 class UserEmailAlreadyExists(AuthException):
     status_code = 409
-    detail = 'Unable Process Request'
+    detail = "Unable to process request"
 
 
 class UserNotFound(AuthException):
     status_code = 404
-    detail = 'User not found'
+    detail = "User not found"
 
 
 class InvalidCredentials(AuthException):
     status_code = 401
-    detail = 'Invalid credentials'
+    detail = "Invalid credentials"
 
 
 class TokenNotFound(AuthException):
     status_code = 404
-    detail = 'Token not found'
+    detail = "Token not found"
 
 
 class TokenAlreadyRevoked(AuthException):
     status_code = 409
-    detail = 'Token already expired'
+    detail = "Token already revoked"
 
 
 class UserHasNoRole(AuthException):
     status_code = 403
-    detail = 'User has no role'
+    detail = "User has no role"
 
 
 class InvalidRole(AuthException):
     status_code = 500
-    detail = 'Invalid role'
+    detail = "Invalid role configuration"
 
 
 class InvalidScope(AuthException):
     status_code = 422
-    detail = 'Invalid scope'
+    detail = "Invalid scope"
 
 
 class TokenExpired(AuthException):
     status_code = 401
-    detail = 'Token expired'
+    detail = "Token expired"
 
 
 class ScopeEscalation(AuthException):
     status_code = 403
-    detail = 'Scope escalation not allowed'
+    detail = "Scope escalation not allowed"
 
 
 class InvalidParentToken(AuthException):
     status_code = 403
-    detail = 'Invalid parent token'
+    detail = "Invalid parent token"
 
 
 class NonDelegableScope(AuthException):
     status_code = 403
-    detail = 'Non-delegable scope'
+    detail = "Non-delegable scope"
 
 
 class InvalidExpiry(AuthException):
     status_code = 422
-    detail = 'Invalid expiry'
+    detail = "Invalid expiry"
 
 
 class TokenRevoked(AuthException):
     status_code = 401
-    detail = 'Token revoked'
+    detail = "Token revoked"
 
 
 class InvalidTokenName(AuthException):
     status_code = 422
-    detail = 'Invalid token name'
+    detail = "Invalid token name"
 
 
 class ResourceNotFound(AuthException):
     status_code = 404
-    detail = 'Resource not found'
+    detail = "Resource not found"
 
 
 class PermissionDenied(AuthException):
     status_code = 403
-    detail = 'Permission denied'
+    detail = "Permission denied"
 
 
 class MissingResourceContext(AuthException):
     status_code = 500
-    detail = 'Missing resource context'
+    detail = "Missing resource context"
 
 
 async def auth_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
-        status_code=getattr(exc, 'status_code', 500),
-        content={'Message': getattr(exc, 'detail', str(exc))}
+        status_code=getattr(exc, "status_code", 500),
+        content={"message": getattr(exc, "detail", "Authentication failed")},
     )
 
 
 class MerchantException(Exception):
     status_code = 500
+    detail = "Merchant request could not be processed"
 
 
 class DuplicateMerchant(MerchantException):
     status_code = 409
-    detail = 'Merchant already exists'
+    detail = "Merchant already exists"
 
 
 class InvalidMerchantState(MerchantException):
     status_code = 409
-
-    def __init__(self, merchant_id: UUID):
-        self.merchant_id = merchant_id
-        super().__init__(f"Merchant with id {merchant_id} is not in submitted KYC status")
+    detail = "Merchant is not in a valid state for this action"
 
 
 async def merchant_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
-        status_code=getattr(exc, 'status_code', 500),
-        content={'Message': getattr(exc, 'detail', str(exc))}
+        status_code=getattr(exc, "status_code", 500),
+        content={"message": getattr(exc, "detail", "Merchant request could not be processed")},
     )

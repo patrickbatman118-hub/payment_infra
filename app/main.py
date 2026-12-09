@@ -24,5 +24,5 @@ app.add_exception_handler(MerchantException, merchant_exception_handler)
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request, exc):
-    logger.error(f"Unhandled error: {exc}")
+    logger.error("unhandled_exception", error_type=type(exc).__name__)
     return JSONResponse(status_code=500, content={"message": "Internal server error"})
