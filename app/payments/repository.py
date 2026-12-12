@@ -59,14 +59,15 @@ async def create_ledger_transaction(payment_id: uuid.UUID, entry_type: str, desc
     )
     db.add(ledger_transaction)
     await db.flush()
-    logger.info(f"Created ledger transaction {ledger_transaction.id} for payment {payment_id}")
+    logger.info("ledger_transaction_created", ledger_transaction_id=str(ledger_transaction.id), payment_id=str(payment_id))
     return ledger_transaction
 
 
 async def create_ledger_entry(db: AsyncSession, ledger_entries: list[LedgerEntry]):
     db.add_all(ledger_entries)
-    logger.info(
-        f"Created ledger entries for payment {ledger_entries[0].ledger_transaction_id} with {len(ledger_entries)} entries")
+    await db.flush()
+    logger.info("ledger_entries_created", entry_count=len(ledger_entries), ledger_transaction_id=str(ledger_entries[0].ledger_transaction_id))
+    return ledger_entries
 
 
 async def create_outbox_event(topic: str, payload: dict, aggregate_type: str, aggregate_id: uuid.UUID,
@@ -79,7 +80,7 @@ async def create_outbox_event(topic: str, payload: dict, aggregate_type: str, ag
     )
     db.add(outbox_event)
     await db.flush()
-    logger.info(f"Created outbox event {outbox_event.id} for aggregate {aggregate_type} with ID {aggregate_id}")
+    logger.info("outbox_event_created", outbox_event_id=str(outbox_event.id), aggregate_type=aggregate_type, aggregate_id=str(aggregate_id))
 
 
 async def get_last_running_balance(db: AsyncSession, account_id: uuid.UUID) -> Decimal:

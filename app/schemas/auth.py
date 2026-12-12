@@ -68,3 +68,28 @@ class UserInviteResponse(BaseModel):
     email: str
     role: str
     generated_password: str
+
+
+class TokenListItem(BaseModel):
+    jti: str
+    token_type: str
+    name: str | None = None
+    scopes: list[str]
+    merchant_id: UUID | None = None
+    parent_jti: str | None = None
+    created_at: str
+    expires_at: str
+    is_revoked: bool
+
+
+class TokenListResponse(BaseModel):
+    tokens: list[TokenListItem]
+
+
+class MeResponse(BaseModel):
+    user_id: UUID
+    merchant_id: UUID | None = None
+    scopes: list[str]
+    token_type: str
+    jti: str
+    is_platform: bool

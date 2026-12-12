@@ -1,0 +1,133 @@
+@baseUrl = http://localhost:8000
+@adminEmail = admin@example.com
+@adminPassword = change-me
+@staffEmail = staff@example.com
+@staffPassword = change-me
+@token = {{login.response.body.access_token}}
+@adminToken = {{login.response.body.access_token}}
+@childToken = {{issueToken.response.body.access_token}}
+
+### Health
+GET {{baseUrl}}/health
+
+### Health ready
+GET {{baseUrl}}/health/ready
+
+### Register
+POST {{baseUrl}}/register
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "Password123!",
+  "confirm_password": "Password123!",
+  "name": "Test User",
+  "phone": "9999999999"
+}
+
+### Login (OAuth2 form)
+# @name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/x-www-form-urlencoded
+
+username={{adminEmail}}&password={{adminPassword}}
+
+### Me (current actor)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{token}}
+
+### List my tokens
+GET {{baseUrl}}/auth/tokens?limit=50&offset=0&include_revoked=false
+Authorization: Bearer {{token}}
+
+### Logout (revokes current token only)
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{token}}
+
+### Issue child token (requires tokens:issue scope)
+# @name issueToken
+POST {{baseUrl}}/auth/tokens
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "requested_scopes": ["payments:read"],
+  "token_type": "session",
+  "name": null,
+  "expires_in_minutes": 15
+}
+
+### Issue API key (requires tokens:issue scope, non-delegable scopes blocked)
+POST {{baseUrl}}/auth/tokens
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "requested_scopes": ["payments:read"],
+  "token_type": "api_key",
+  "name": "my-api-key",
+  "expires_in_minutes": 1440
+}
+
+### Invite user (requires users:invite scope)
+POST {{baseUrl}}/auth/invite
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "email": "staff2@example.com",
+  "role": "staff",
+  "name": "Staff Two",
+  "phone": "9999999998"
+}
+
+### Apply for merchant (public)
+POST {{baseUrl}}/merchants/apply
+Content-Type: application/json
+
+{
+  "business_name": "Acme Corp",
+  "business_type": "private_ltd",
+  "pan": "ABCDE1234F",
+  "gstin": "27ABCDE1234F1Z5",
+  "email": "merchant@example.com",
+  "phone": "9999999997"
+}
+
+### List submitted merchants (requires merchants:read)
+GET {{baseUrl}}/merchants
+Authorization: Bearer {{adminToken}}
+
+### Approve merchant (requires merchants:write)
+POST {{baseUrl}}/merchants/{{merchantId}}/approve
+Authorization: Bearer {{adminToken}}
+
+### Reject merchant (requires merchants:write)
+POST {{baseUrl}}/merchants/{{merchantId}}/reject
+Authorization: Bearer {{adminToken}}
+
+### Initiate payment (requires payments:write)
+# @name initiatePayment
+POST {{baseUrl}}/payments
+Authorization: Bearer {{token}}
+Idempotency-Key: {{idempotencyKey}}
+Content-Type: application/json
+
+{
+  "customer_id": "00000000-0000-0000-0000-000000000000",
+  "amount": "100.00",
+  "currency": "INR",
+  "payment_method": "upi"
+}
+
+### Process payment (requires payments:write)
+POST {{baseUrl}}/payments/{{paymentId}}/process
+Authorization: Bearer {{token}}
+
+### List payments (requires payments:read)
+GET {{baseUrl}}/payments
+Authorization: Bearer {{token}}
+
+### Get payment (requires payments:read)
+GET {{baseUrl}}/payments/{{paymentId}}
+Authorization: Bearer {{token}}

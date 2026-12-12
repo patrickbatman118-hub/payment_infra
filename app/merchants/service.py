@@ -16,7 +16,7 @@ async def apply_for_merchant(business_name: str, business_type: MerchantType, pa
                              phone: str, db: AsyncSession):
     merchant = await get_merchant_by_email(email.lower(), db)
     if merchant:
-        logger.warning(f"Merchant already exists")
+        logger.warning("merchant_apply_failed", reason="merchant_already_exists")
         raise DuplicateMerchant()
     merchant = Merchant(business_name=business_name, business_type=business_type.value, pan=pan, gstin=gstin,
                         email=email.lower(),
@@ -25,22 +25,22 @@ async def apply_for_merchant(business_name: str, business_type: MerchantType, pa
                         status='inactive'
                         )
     merchant = await create_merchant(merchant, db)
-    logger.info(f"Created new merchant with id {merchant.id}")
-    return {'id': merchant.id, 'kyc_status': merchant.kyc_status}
+    logger.info("merchant_application_created", merchant_id=str(merchant.id), kyc_status=merchant.kyc_status)
+    return {"id": merchant.id, "kyc_status": merchant.kyc_status}
 
 
 async def approve_merchant(merchant_id: UUID, actor, db: AsyncSession):
     async with db.begin():
         merchant = await get_merchant_for_update(merchant_id, db)
         if not merchant:
-            logger.warning(f"Merchant with id {merchant_id} not found")
-            raise MerchantNotFound(merchant_id)
+            logger.warning("merchant_approve_failed", reason="merchant_not_found", merchant_id=str(merchant_id))
+            raise MerchantNotFound()
         old = {"kyc_status": merchant.kyc_status, "status": merchant.status}
-        if not merchant.kyc_status == 'submitted':
-            logger.warning(f"Merchant with id {merchant_id} is not in submitted KYC status")
-            raise InvalidMerchantState(merchant_id)
+        if not merchant.kyc_status == "submitted":
+            logger.warning("merchant_approve_failed", reason="invalid_kyc_state", merchant_id=str(merchant_id), kyc_status=merchant.kyc_status)
+            raise InvalidMerchantState()
         if await get_user_by_email(merchant.email, db):
-            logger.warning(f"User of merchant with id {merchant_id} already exists")
+            logger.warning("merchant_approve_failed", reason="user_already_exists", merchant_id=str(merchant_id))
             raise UserEmailAlreadyExists()
         raw_pass, hashed_pass = generate_random_password()
         merchant.kyc_status = 'verified'
@@ -71,12 +71,12 @@ async def reject_merchant(merchant_id: UUID, actor, db: AsyncSession):
     async with db.begin():
         merchant = await get_merchant_for_update(merchant_id, db)
         if not merchant:
-            logger.warning(f"Merchant with id {merchant_id} not found")
-            raise MerchantNotFound(merchant_id)
+            logger.warning("merchant_reject_failed", reason="merchant_not_found", merchant_id=str(merchant_id))
+            raise MerchantNotFound()
         old = {"kyc_status": merchant.kyc_status, "status": merchant.status}
-        if not merchant.kyc_status == 'submitted':
-            logger.warning(f"Merchant with id {merchant_id} is not in submitted KYC status")
-            raise InvalidMerchantState(merchant_id)
+        if not merchant.kyc_status == "submitted":
+            logger.warning("merchant_reject_failed", reason="invalid_kyc_state", merchant_id=str(merchant_id), kyc_status=merchant.kyc_status)
+            raise InvalidMerchantState()
         merchant.kyc_status = 'rejected'
         merchant.status = 'inactive'
         new = {"kyc_status": merchant.kyc_status, "status": merchant.status}

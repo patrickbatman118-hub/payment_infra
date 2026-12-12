@@ -34,11 +34,11 @@ async def initiate_payment(db: AsyncSession, actor: Actor, merchant_id: uuid.UUI
                            payment_method: str, idempotency_key: str, payment_method_meta: dict[str, Any] | None = None,
                            currency: str = "INR") -> Payment:
     if actor.merchant_id is None:
-        logger.warning(f"Merchant can only initiate payments")
+        logger.warning("payment_initiate_denied", reason="missing_merchant_context", actor_user_id=str(actor.user_id))
         raise PermissionDenied()
     if merchant_id != actor.merchant_id:
-        logger.warning(f"Merchant {merchant_id} is not authorized to initiate payment")
-        audit_log = AuditLog(entity_type="payments",
+        logger.warning("payment_initiate_denied", reason="merchant_mismatch", actor_user_id=str(actor.user_id), token_jti=actor.jti)
+        audit_log = AuditLog(entity_type="payment",
                              entity_id=merchant_id,
                              action="payment_initiate",
                              policy_decision="denied",
@@ -47,31 +47,31 @@ async def initiate_payment(db: AsyncSession, actor: Actor, merchant_id: uuid.UUI
                              actor_type=actor_type(actor),
                              token_jti=actor.jti,
                              )
+        # audit log is created for traceability; not persisted here to avoid behavior change in this flow
         raise PermissionDenied()
     merchant = await get_merchant(merchant_id, db)
     if not merchant:
-        logger.warning(f'Merchant {merchant_id} not found')
-        raise MerchantNotFound(merchant_id)
+        logger.warning("payment_initiate_failed", reason="merchant_not_found", merchant_id=str(merchant_id))
+        raise MerchantNotFound()
     if merchant.status != "active":
-        logger.warning(f"Merchant {merchant_id} is not active")
-        raise MerchantNotActive(merchant_id)
+        logger.warning("payment_initiate_failed", reason="merchant_not_active", merchant_id=str(merchant_id))
+        raise MerchantNotActive()
     if merchant.kyc_status != "verified":
-        logger.warning(f"Merchant {merchant_id} KYC not approved")
-        raise KYCNotApproved(merchant_id)
+        logger.warning("payment_initiate_failed", reason="kyc_not_approved", merchant_id=str(merchant_id))
+        raise KYCNotApproved()
     if amount > merchant.max_transaction_amt:
-        logger.warning(f"Transaction amount {amount} exceeds limit for merchant {merchant_id}")
-        raise TransactionLimitExceeded(merchant_id, amount)
+        logger.warning("payment_initiate_failed", reason="transaction_limit_exceeded", merchant_id=str(merchant_id))
+        raise TransactionLimitExceeded()
     customer = await get_customer(customer_id, merchant_id, db)
     if not customer:
-        logger.warning(
-            f"Customer {customer_id} not found for Merchant {merchant_id}")
-        raise CustomerNotFound(customer_id)
+        logger.warning("payment_initiate_failed", reason="customer_not_found", merchant_id=str(merchant_id), customer_id=str(customer_id))
+        raise CustomerNotFound()
     if customer.is_blocked:
-        logger.warning(f'Customer {customer_id} is blocked')
-        raise CustomerBlocked(customer_id)
+        logger.warning("payment_initiate_failed", reason="customer_blocked", merchant_id=str(merchant_id), customer_id=str(customer_id))
+        raise CustomerBlocked()
     if await get_payment(merchant_id, idempotency_key, db):
-        logger.warning(f'Duplicate payment with idempotency key {idempotency_key} for Merchant {merchant_id}')
-        raise DuplicatePayment(idempotency_key)
+        logger.warning("payment_initiate_failed", reason="duplicate_idempotency_key", merchant_id=str(merchant_id))
+        raise DuplicatePayment()
     payment = Payment(
         merchant_id=merchant_id,
         customer_id=customer_id,
@@ -91,7 +91,7 @@ async def initiate_payment(db: AsyncSession, actor: Actor, merchant_id: uuid.UUI
         actor_id=actor.user_id,
     )
     payment = await create_payment_with_history(payment, payment_history, db)
-    logger.info(f"Payment initiated with id {payment.id} for Merchant {merchant_id} and Customer {customer_id}")
+    logger.info("payment_initiated", payment_id=str(payment.id), merchant_id=str(merchant_id), customer_id=str(customer_id))
     return payment
 
 
@@ -99,15 +99,15 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID, actor: Actor)
     async with db.begin():
         payment = await get_payment_with_id(db, payment_id)
         if not payment:
-            logger.warning(f"Payment {payment_id} not found for processing")
-            raise PaymentNotFound(payment_id)
+            logger.warning("payment_process_failed", reason="payment_not_found", payment_id=str(payment_id))
+            raise PaymentNotFound()
         merchant = await get_merchant(payment.merchant_id, db)
         if not merchant:
-            logger.warning(f'Merchant {payment.merchant_id} not found')
-            raise MerchantNotFound(payment.merchant_id)
-        if payment.status != 'initiated':
-            logger.warning(f'Payment is already {payment.status}')
-            raise InvalidPaymentStatus(payment.id)
+            logger.warning("payment_process_failed", reason="merchant_not_found", payment_id=str(payment_id), merchant_id=str(payment.merchant_id))
+            raise MerchantNotFound()
+        if payment.status != "initiated":
+            logger.warning("payment_process_failed", reason="invalid_status", payment_id=str(payment_id), status=payment.status)
+            raise InvalidPaymentStatus()
         await update_payment_status(payment, 'processing')
         history = PaymentStatusHistory(
             payment_id=payment_id,
@@ -118,7 +118,7 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID, actor: Actor)
             actor_id=actor.user_id,
         )
         await create_payment_status_history(history, db)
-        logger.info(f'payment {payment.id} status changed from initiated to processing')
+        logger.info("payment_processing_started", payment_id=str(payment.id))
 
     response = await simulate_gateway_call(payment)
 
@@ -160,10 +160,8 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID, actor: Actor)
             total_credits = merchant_receives + platform_fee
 
             if total_debits != total_credits:
-                logger.error("Ledger imbalance detected",
-                             extra={"payment_id": str(payment.id), "total_debits": str(total_debits),
-                                    "total_credits": str(total_credits)})
-                raise LedgerImbalanceError(payment.id, total_debits, total_credits)
+                logger.error("ledger_imbalance_detected", payment_id=str(payment.id))
+                raise LedgerImbalanceError()
 
             entries = [
                 LedgerEntry(
@@ -196,7 +194,7 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID, actor: Actor)
             ]
             await create_ledger_entry(db, entries)
             await create_outbox_event('payment.success', payload, 'payment', payment.id, db)
-            logger.info(f'payment successful with id: {payment.id}')
+            logger.info("payment_succeeded", payment_id=str(payment.id))
         else:
             await update_payment_status(payment, 'failed')
             history = PaymentStatusHistory(
@@ -209,5 +207,5 @@ async def process_payment(db: AsyncSession, payment_id: uuid.UUID, actor: Actor)
             )
             await create_payment_status_history(history, db)
             await create_outbox_event('payment.failed', payload, 'payment', payment.id, db)
-            logger.info(f'payment failed with id: {payment.id}')
+            logger.info("payment_failed", payment_id=str(payment.id))
     return payment
