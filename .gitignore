@@ -21,3 +21,8 @@ htmlcov/
 # IDE
 .idea/
 .vscode/
+
+
+docs_opencode/
+docs/AUTH.md
+docs/data.md
